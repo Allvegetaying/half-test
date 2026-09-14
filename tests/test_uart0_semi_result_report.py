@@ -17,26 +17,29 @@ def _crc16_kermit(payload: bytes) -> int:
 
 
 def test_protocol_builds_the_uart0_semi_result_frame() -> None:
-    success_payload = b"TPMS_S01,SEMI_RESULT,0,A1B2C3D4E5F6,101.3,24.5,0.98,3.25"
-    fail_payload = b"TPMS_S01,SEMI_RESULT,1,A1B2C3D4E5F6,101.3,24.5,0.98,3.25"
+    payloads = {
+        b"TPMS_S01,SEMI_RESULT,0,A1B2C3D4E5F6,101.3,24.5,0.98,3.25,0": 0xB159,
+        b"TPMS_S01,SEMI_RESULT,0,A1B2C3D4E5F6,101.3,24.5,0.98,3.25,1": 0xA0D0,
+        b"TPMS_S01,SEMI_RESULT,1,A1B2C3D4E5F6,101.3,24.5,0.98,3.25,0": 0x0B06,
+        b"TPMS_S01,SEMI_RESULT,1,A1B2C3D4E5F6,101.3,24.5,0.98,3.25,1": 0x1A8F,
+    }
 
-    # 规范示例：成功 6389，失败 6EB0
-    assert _crc16_kermit(success_payload) == 0x6389
-    assert _crc16_kermit(fail_payload) == 0x6EB0
-    assert "proto_build_semi_result" in PROTOCOL_H.read_text(encoding="utf-8")
+    for payload, expected_crc in payloads.items():
+        assert _crc16_kermit(payload) == expected_crc
 
+    header = PROTOCOL_H.read_text(encoding="utf-8")
     source = PROTOCOL_C.read_text(encoding="utf-8")
-    assert '"TPMS_S01,SEMI_RESULT,%u,%s,%.1f,%.1f,%.2f,%.2f"' in source
-    assert "proto_build_semi_test" not in source
+    assert "uint8_t rf_ok" in header
+    assert '"TPMS_S01,SEMI_RESULT,%u,%s,%.1f,%.1f,%.2f,%.2f,%u"' in source
+    assert "rf_ok ? 1u : 0u" in source
 
 
-def test_uart0_reports_parsed_semi_test_data_with_result() -> None:
+def test_uart0_reports_normal_433_status_after_parsed_rf_data() -> None:
     source = TEST_C.read_text(encoding="utf-8")
 
     assert "static proto_semi_t uart1_semi;" in source
     assert "uart1_semi = st;" in source
-    # 上报用本地副本，BAT_V 由工装 ADC 实测值替换
-    assert "proto_build_semi_result(frame, sizeof(frame), result, &semi)" in source
+    assert "proto_build_semi_result(frame, sizeof(frame), result, 0, &semi)" in source
     assert "uart0_send_string(frame);" in source
     assert "static volatile int battery_adc_last_mv = -1;" in source
     assert "semi.bat_v = (float)adc_mv / 1000.0f;" in source
@@ -53,5 +56,5 @@ def test_new_detection_rounds_clear_cached_uart1_data() -> None:
 
 if __name__ == "__main__":
     test_protocol_builds_the_uart0_semi_result_frame()
-    test_uart0_reports_parsed_semi_test_data_with_result()
+    test_uart0_reports_normal_433_status_after_parsed_rf_data()
     test_new_detection_rounds_clear_cached_uart1_data()

@@ -194,7 +194,7 @@ static void compare_and_report(void)
     if (adc_mv >= 0)
         semi.bat_v = (float)adc_mv / 1000.0f;
 
-    if (proto_build_semi_result(frame, sizeof(frame), result, &semi) > 0)
+    if (proto_build_semi_result(frame, sizeof(frame), result, 0, &semi) > 0)
         uart0_send_string(frame);
 
     printf("SEMI_RESULT UART_ID=%s RF_ID=%s RESULT=%u",
@@ -851,7 +851,7 @@ void app_main(void)
     xTaskCreate(adc_read_task, "adc_read", 2048, NULL, 4, NULL);
     while (1)
     {
-        // 主循环空闲，数据接收由 rf_recv_task 通过中断方式处理
+
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }

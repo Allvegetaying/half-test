@@ -136,10 +136,12 @@ int proto_parse_semi(const char *line, proto_semi_t *out)
 
 /* ---------------------------------------------------------------------
  * SEMI_RESULT 上报帧构建（工装 → 上位机）：
- * 参照 SEMI_TEST 的传感器输出，在 CHIP_ID 前附加判定 RESULT(0 成功 / 1 失败)。
+ * 参照 SEMI_TEST 的传感器输出，在 CHIP_ID 前附加判定 RESULT(0 成功 / 1 失败)，
+ * 并在 BAT_V 后附加 433_OK(0 正常 / 1 异常)。
  * ------------------------------------------------------------------- */
+/* 433_OK is serialized after BAT_V: 0 for normal, 1 for abnormal. */
 int proto_build_semi_result(char *out, size_t out_size, uint8_t result,
-                            const proto_semi_t *semi)
+                            uint8_t rf_ok, const proto_semi_t *semi)
 {
     char body[PROTO_FRAME_MAX + 1];
     int body_len;
@@ -149,9 +151,9 @@ int proto_build_semi_result(char *out, size_t out_size, uint8_t result,
         return -1;
 
     body_len = snprintf(body, sizeof(body),
-                        "TPMS_S01,SEMI_RESULT,%u,%s,%.1f,%.1f,%.2f,%.2f",
+                        "TPMS_S01,SEMI_RESULT,%u,%s,%.1f,%.1f,%.2f,%.2f,%u",
                         result ? 1u : 0u, semi->chip_id, semi->press, semi->temp,
-                        semi->acc_z, semi->bat_v);
+                        semi->acc_z, semi->bat_v, rf_ok ? 1u : 0u);
     if (body_len < 0 || body_len >= (int)sizeof(body))
         return -1;
 
