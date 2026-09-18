@@ -54,7 +54,37 @@ def test_new_detection_rounds_clear_cached_uart1_data() -> None:
         assert "memset(&uart1_semi, 0, sizeof(uart1_semi));" in body
 
 
+def test_wakeup_failures_report_a_semi_result_failure_frame() -> None:
+    source = TEST_C.read_text(encoding="utf-8")
+
+    assert "static void report_semi_failure(void)" in source
+    assert 'strncpy(semi.chip_id, "000000000000"' in source
+    assert "uint8_t rf_status = (bits & RF_DATA_READY) ? 0 : 1;" in source
+    assert "proto_build_semi_result(frame, sizeof(frame), 1, rf_status, &semi)" in source
+    assert 'uart0_send_string("WAKEUP_FAIL' not in source
+    assert "report_semi_failure();" in source
+
+
+def test_semi_result_waits_for_adc_before_uploading() -> None:
+    source = TEST_C.read_text(encoding="utf-8")
+
+    report_start = source.index("static void compare_and_report")
+    report_body = source[report_start:source.index("\n}", report_start) + 2]
+    assert "int adc_mv = battery_adc_last_mv;" in report_body
+    assert "if (adc_mv < 0)" in report_body
+    assert "return;" in report_body[report_body.index("if (adc_mv < 0)"):]
+    assert "BAT_SENSOR" not in report_body
+
+    adc_start = source.index("static void adc_read_task")
+    adc_body = source[adc_start:source.index("\n}", adc_start) + 2]
+    set_pos = adc_body.index("battery_adc_last_mv = battery_mv;")
+    report_pos = adc_body.index("compare_and_report();")
+    assert set_pos < report_pos
+
+
 if __name__ == "__main__":
     test_protocol_builds_the_uart0_semi_result_frame()
     test_uart0_reports_normal_433_status_after_parsed_rf_data()
     test_new_detection_rounds_clear_cached_uart1_data()
+    test_wakeup_failures_report_a_semi_result_failure_frame()
+    test_semi_result_waits_for_adc_before_uploading()

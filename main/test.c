@@ -97,6 +97,7 @@ static void uart1_process_rx_bytes(const uint8_t *data, int len, const char *sou
 static int uart1_poll_buffered_data(const char *source);
 static esp_err_t battery_adc_init(void);
 static esp_err_t battery_adc_read(int *raw_avg, int *battery_mv);
+static void report_semi_failure(void);
 
 uint8_t state1=0;
 
@@ -225,6 +226,34 @@ static void compare_and_report(void)
 }
 
 // 重置对比状态，准备下一轮检测
+static void report_semi_failure(void)
+{
+    EventBits_t bits = xEventGroupGetBits(xEventFlags);
+    uint8_t rf_status = (bits & RF_DATA_READY) ? 0 : 1;
+    proto_semi_t semi = uart1_semi;
+    char frame[PROTO_FRAME_MAX + 1];
+
+    if (semi.chip_id[0] == '\0')
+        strncpy(semi.chip_id, "000000000000", sizeof(semi.chip_id) - 1);
+    if (rf_chip_id[0] != '\0')
+        strncpy(semi.chip_id, rf_chip_id, sizeof(semi.chip_id) - 1);
+    semi.chip_id[sizeof(semi.chip_id) - 1] = '\0';
+
+    int adc_mv = battery_adc_last_mv;
+    if (adc_mv >= 0)
+        semi.bat_v = (float)adc_mv / 1000.0f;
+
+    if (proto_build_semi_result(frame, sizeof(frame), 1, rf_status, &semi) > 0)
+        uart0_send_string(frame);
+
+    printf("SEMI_RESULT FAIL UART_ID=%s RF_ID=%s 433_OK=%u",
+           uart1_chip_id, rf_chip_id, rf_status);
+    if (adc_mv >= 0)
+        printf(" BAT_ADC=%d.%03dV\n", adc_mv / 1000, adc_mv % 1000);
+    else
+        printf(" BAT_SENSOR=%.2fV\n", semi.bat_v);
+}
+
 static void reset_compare_state(void)
 {
     uart1_chip_id[0] = '\0';
@@ -366,29 +395,39 @@ static void sensor_wakeup_sequence(void)
 
     for (int i = 0; i < WAKEUP_ATTEMPTS; i++)
     {
-        wakeup_gpio_set_level(0);
-        vTaskDelay(pdMS_TO_TICKS(WAKEUP_LOW_PULSE_MS));
-        uart_flush_input(UART1_PORT);
-        xQueueReset(uart1_queue);
-        uart1_rx_reset();
-        wakeup_gpio_set_level(1);
-        for (int left = WAKEUP_LISTEN_MS; left > 0 && !wake_recv_flag; left -= 50)
+        if (!wake_recv_flag)
+        {
+            wakeup_gpio_set_level(0);
+            vTaskDelay(pdMS_TO_TICKS(WAKEUP_LOW_PULSE_MS));
+            uart_flush_input(UART1_PORT);
+            xQueueReset(uart1_queue);
+            uart1_rx_reset();
+            wakeup_gpio_set_level(1);
+        }
+
+        for (int left = WAKEUP_LISTEN_MS; left > 0; left -= 50)
         {
             uart1_poll_buffered_data("轮询");
+            if (!(xEventGroupGetBits(xEventFlags) & UART1_ENABLE_BIT))
+                return;
             vTaskDelay(pdMS_TO_TICKS(50));
+            if (!(xEventGroupGetBits(xEventFlags) & UART1_ENABLE_BIT))
+                return;
         }
 
         if (wake_recv_flag)
         {
-            printf(">>> 唤醒第%d次收到数据，判定成功\n", i + 1);
-            return;
+            printf(">>> 唤醒第%d次收到串口数据，但433未在%ums内到齐，判定失败\n",
+                   i + 1, WAKEUP_LISTEN_MS);
+            break;
         }
     }
 
     wakeup_gpio_set_level(1);
-    printf(">>> WAKEUP_FAIL：%d次唤醒、每次监听%ums内均未收到数据\n",
-           WAKEUP_ATTEMPTS, WAKEUP_LISTEN_MS);
-    uart0_send_string("WAKEUP_FAIL\r\n");
+    if (!wake_recv_flag)
+        printf(">>> WAKEUP_FAIL：%d次唤醒、每次监听%ums内均未收到数据\n",
+               WAKEUP_ATTEMPTS, WAKEUP_LISTEN_MS);
+    report_semi_failure();
     xEventGroupClearBits(xEventFlags, UART1_ENABLE_BIT | RF_ENABLE_BIT | ADC_ENABLE_BIT);
 }
 static void worker_up_task(void *pvParameters)
