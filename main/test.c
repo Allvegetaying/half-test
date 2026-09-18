@@ -203,18 +203,16 @@ static void compare_and_report(void)
     /* 上报帧的 BAT_V 用工装 ADC 实测电压替换传感器自报值（本检测轮已采到才用） */
     proto_semi_t semi = uart1_semi;
     int adc_mv = battery_adc_last_mv;
-    if (adc_mv >= 0)
-        semi.bat_v = (float)adc_mv / 1000.0f;
+    if (adc_mv < 0)
+        return;
+    semi.bat_v = (float)adc_mv / 1000.0f;
 
     if (proto_build_semi_result(frame, sizeof(frame), result, 0, &semi) > 0)
         uart0_send_string(frame);
 
     printf("SEMI_RESULT UART_ID=%s RF_ID=%s RESULT=%u",
            uart1_chip_id, rf_chip_id, result);
-    if (adc_mv >= 0)
-        printf(" BAT_ADC=%d.%03dV\n", adc_mv / 1000, adc_mv % 1000);
-    else
-        printf(" BAT_SENSOR=%.2fV(无ADC采样，沿用传感器上报)\n", uart1_semi.bat_v);
+    printf(" BAT_ADC=%d.%03dV\n", adc_mv / 1000, adc_mv % 1000);
 
     uart1_chip_id[0] = '\0';
     memset(&uart1_semi, 0, sizeof(uart1_semi));
@@ -234,7 +232,7 @@ static void report_semi_failure(void)
     char frame[PROTO_FRAME_MAX + 1];
 
     if (semi.chip_id[0] == '\0')
-        strncpy(semi.chip_id, "000000000000", sizeof(semi.chip_id) - 1);
+        strcpy(semi.chip_id, "000000000000");
     if (rf_chip_id[0] != '\0')
         strncpy(semi.chip_id, rf_chip_id, sizeof(semi.chip_id) - 1);
     semi.chip_id[sizeof(semi.chip_id) - 1] = '\0';
@@ -304,9 +302,9 @@ static void wakeup_gpio_set_level(uint32_t level)
 #define PIN_STANDBY  0   // 待机状态
 
 // 唤醒序列参数
-#define WAKEUP_ATTEMPTS      10     // 唤醒拉低次数
+#define WAKEUP_ATTEMPTS      3     // 唤醒拉低次数
 #define WAKEUP_LOW_PULSE_MS  50     // 单次拉低脉冲宽度(ms)
-#define WAKEUP_LISTEN_MS     1500   // 每次拉低释放后的监听窗口(ms)
+#define WAKEUP_LISTEN_MS     1000  // 每次拉低释放后的监听窗口(ms)
                                      // DUT 从"被唤醒 -> 上电启动 -> 回传第一帧"通常要数百 ms，
                                      // 窗口太短时，迟到的响应会在下一轮唤醒的清队列操作里被冲掉。
 
@@ -870,6 +868,7 @@ static void adc_read_task(void *pvParameters)
         {
             battery_adc_last_mv = battery_mv;
             printf("BAT=%d.%03dV raw=%d\n", battery_mv / 1000, battery_mv % 1000, raw);
+            compare_and_report();
         }
         vTaskDelay(pdMS_TO_TICKS(BATTERY_ADC_SAMPLE_PERIOD_MS));
     }
@@ -898,7 +897,7 @@ void app_main(void)
     // 设置唤醒引脚为高电平，通知进入工作状态
     // xEventGroupSetBits(xEventFlags, RF_ENABLE_BIT);
     //创建ADC采集任务
-    xTaskCreate(adc_read_task, "adc_read", 2048, NULL, 4, NULL);
+    xTaskCreate(adc_read_task, "adc_read", 4096, NULL, 4, NULL);
     while (1)
     {
 

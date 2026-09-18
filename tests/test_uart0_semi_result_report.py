@@ -58,7 +58,7 @@ def test_wakeup_failures_report_a_semi_result_failure_frame() -> None:
     source = TEST_C.read_text(encoding="utf-8")
 
     assert "static void report_semi_failure(void)" in source
-    assert 'strncpy(semi.chip_id, "000000000000"' in source
+    assert 'strcpy(semi.chip_id, "000000000000");' in source
     assert "uint8_t rf_status = (bits & RF_DATA_READY) ? 0 : 1;" in source
     assert "proto_build_semi_result(frame, sizeof(frame), 1, rf_status, &semi)" in source
     assert 'uart0_send_string("WAKEUP_FAIL' not in source
