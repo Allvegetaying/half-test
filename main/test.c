@@ -32,6 +32,7 @@
 #define CONTROL_GPIO_NUM1    GPIO_NUM_41
 #define CONTROL_GPIO_NUM2    GPIO_NUM_42
 #define GPIO40_FLOAT_INPUT   GPIO_NUM_40
+#define GPIO45_OUTPUT_HIGH   GPIO_NUM_45
 
 #define BATTERY_ADC_GPIO              GPIO_NUM_1
 #define BATTERY_ADC_UNIT              ADC_UNIT_1
@@ -97,7 +98,7 @@ static int uart1_poll_buffered_data(const char *source);
 static esp_err_t battery_adc_init(void);
 static esp_err_t battery_adc_read(int *raw_avg, int *battery_mv);
 
-uint8_t state=0;
+uint8_t state1=0;
 
 void GPIO_INIT()
 {
@@ -130,6 +131,16 @@ void GPIO_INIT()
     };
     gpio_config(&io_conf3);
 
+    // GPIO45 推挽输出，默认高电平
+    gpio_config_t io_conf4 = {
+        .pin_bit_mask = (1ULL << GPIO45_OUTPUT_HIGH),
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE
+    };
+    gpio_config(&io_conf4);
+    gpio_set_level(GPIO45_OUTPUT_HIGH, 1);
 }
 
 // 传感器通信串口
@@ -412,7 +423,7 @@ static uint8_t control_gpio_read_level(uint8_t gpio_num)
 // GPIO10 中断服务程序 (A7169 GIO1)
 static void IRAM_ATTR gpio10_isr_handler(void* arg)
 {
-    state=1;
+    state1=1;
     
     if (xRfRecvTaskHandle != NULL) 
     {
