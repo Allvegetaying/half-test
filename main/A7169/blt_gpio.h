@@ -12,10 +12,10 @@
  * A7169 SPI GPIO 引脚定义 (位操作方式)
  * 根据实际硬件接线修改以下引脚号
  */
-#define A7169_CS_PIN        GPIO_NUM_11     // 片选 SCS
-#define A7169_CLK_PIN       GPIO_NUM_8      // 时钟 SCK
-#define A7169_DIO_PIN       GPIO_NUM_9      // 数据 SDIO (双向)
-#define A7169_GIO1_PIN      GPIO_NUM_10     // GIO1 (状态指示)
+#define A7169_CS_PIN        GPIO_NUM_38     // 片选 SCS (433_SCS)
+#define A7169_CLK_PIN       GPIO_NUM_16     // 时钟 SCK (433_SCK)
+#define A7169_DIO_PIN       GPIO_NUM_48     // 数据 SDIO (433_SDIO, 双向)
+#define A7169_GIO1_PIN      GPIO_NUM_39     // GIO1 (433_DIO, 外置 10K 上拉)
 
 /* 片选 SCS */
 #define SCS_MODE_OUT        do { \
@@ -47,8 +47,14 @@
                             } while(0)
 #define GIOD_READ           gpio_get_level(A7169_GIO1_PIN)
 
-/* 延时函数 */
-#define WaitMs(ms)          vTaskDelay(pdMS_TO_TICKS(ms))
+/* 延时函数：FREERTOS_HZ=100 时 1 tick=10ms，小于 10ms 用精确微秒延时，避免 WaitMs(1)/WaitMs(2) 退化为 0ms */
+#define WaitMs(ms)          do { \
+                                if ((ms) < 10) { \
+                                    esp_rom_delay_us((uint32_t)(ms) * 1000U); \
+                                } else { \
+                                    vTaskDelay(pdMS_TO_TICKS(ms)); \
+                                } \
+                            } while (0)
 #define WaitnUs(us)         esp_rom_delay_us(us)
 
 /* 打印函数 */

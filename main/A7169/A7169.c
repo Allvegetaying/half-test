@@ -1118,7 +1118,15 @@ uint8_t InitRF(void)
     A7169_GIO_INIT ;
     A7169_OutMode();
 
-    A7169_POR();	//power on only
+    A7169_CS_H() ;
+    A7169_CLK_L();
+    A7169_DIO_H() ;
+
+    if(A7169_POR())         //power on only
+    {
+        printf("A7169 InitRF failed at POR\n");
+        return 1;
+    }
 
     A7169_CS_H() ;
     A7169_CLK_L();
@@ -1127,18 +1135,27 @@ uint8_t InitRF(void)
 
     A7169_DelayMS(1);            //delay 1ms for regulator stabilized
     A7169_StrobeCmd(CMD_RF_RST);  //reset A7169 chip
-    A7169_DelayMS(1);
+    A7169_DelayMS(2);
 
     if(A7169_Config())      //config A7169 chip
+    {
+        printf("A7169 InitRF failed at Config\n");
         return 1;
+    }
 
-    A7169_DelayUS(8);          //delay 800us for crystal stabilized
+    A7169_DelayUS(800);        //delay 800us for crystal stabilized
 
     if(A7169_WriteID())     //write ID code
+    {
+        printf("A7169 InitRF failed at WriteID\n");
         return 1;
+    }
 
     if(A7169_Cal())         //IF and VCO Calibration
+    {
+        printf("A7169 InitRF failed at Cal\n");
         return 1;
+    }
     A7169_WritePageA(GIO_PAGEA, A7169Config_PageA[GIO_PAGEA]);  //GIO1=WTR
     A7169_StrobeCmd(CMD_RX);
     // RSSI_Measurement();
@@ -1252,11 +1269,12 @@ uint8_t A7169_WriteID(void)
     A7169_CS_L();
     A7169_OutMode();
     A7169_WriteByte(CMD_ID_W);
-    for(i = 0; i < 2; i++)
+    for(i = 0; i < 4; i++)
         A7169_WriteByte(ID_Tab[i]);
     A7169_CS_H();
 
     A7169_CS_L();
+    A7169_OutMode();
     A7169_WriteByte(CMD_ID_R);
     A7169_InMode();	//输入
     d1 = A7169_ReadByte();

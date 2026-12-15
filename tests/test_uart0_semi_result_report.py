@@ -82,9 +82,35 @@ def test_semi_result_waits_for_adc_before_uploading() -> None:
     assert set_pos < report_pos
 
 
+def test_early_switch_release_reports_failure_without_duplicates() -> None:
+    source = TEST_C.read_text(encoding="utf-8")
+
+    assert "static volatile bool round_reported = true;" in source
+
+    detect_start = source.index("static void pin_detect_task")
+    detect_body = source[detect_start:source.index("\n}", detect_start) + 2]
+    standby_pos = detect_body.index("lv1 == 1 && lv2 == 1")
+    standby_branch = detect_body[standby_pos:]
+    fail_pos = standby_branch.index("report_semi_failure();")
+    reset_pos = standby_branch.index("reset_compare_state();")
+    assert fail_pos < reset_pos
+
+    for fn in ("compare_and_report", "report_semi_failure"):
+        start = source.rindex(f"static void {fn}")
+        body = source[start:source.index("\n}", start) + 2]
+        assert "if (round_reported)" in body, fn
+        assert "round_reported = true;" in body, fn
+
+    reset_start = source.index("static void reset_compare_state")
+    reset_body = source[reset_start:source.index("\n}", reset_start) + 2]
+    assert "battery_adc_last_mv = -1;" in reset_body
+    assert 'xTaskCreate(pin_detect_task, "pin_detect", 4096' in source
+
+
 if __name__ == "__main__":
     test_protocol_builds_the_uart0_semi_result_frame()
     test_uart0_reports_normal_433_status_after_parsed_rf_data()
     test_new_detection_rounds_clear_cached_uart1_data()
     test_wakeup_failures_report_a_semi_result_failure_frame()
     test_semi_result_waits_for_adc_before_uploading()
+    test_early_switch_release_reports_failure_without_duplicates()
